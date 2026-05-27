@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Frontier Hunter</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1b120d; color: #fff0bf; font-family: Inter, system-ui, Segoe UI, sans-serif; }
+    button { font: inherit; }
+    #game { display: block; width: 100vw; height: 100vh; cursor: none; background: #27150d; }
+    .hud { position: fixed; inset: 0; pointer-events: none; padding: clamp(10px, 2vw, 20px); display: grid; grid-template-rows: auto 1fr auto; gap: 10px; }
+    .top, .bottom { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge, .weapon { min-height: 38px; padding: 8px 11px; border: 2px solid rgba(255,240,191,.28); border-radius: 6px; background: rgba(18,13,10,.72); box-shadow: 0 8px 26px rgba(0,0,0,.28); backdrop-filter: blur(6px); font-weight: 900; white-space: nowrap; }
+    .badge span, .weapon strong { color: #f7d982; }
+    .weapon { text-align: right; line-height: 1.12; }
+    .weapon small { display: block; color: rgba(255,240,191,.78); font-weight: 800; margin-top: 3px; }
+    .meter { width: min(300px, 46vw); height: 16px; border: 2px solid rgba(255,240,191,.4); border-radius: 99px; overflow: hidden; background: rgba(18,13,10,.72); }
+    .meter div { height: 100%; width: 100%; transform-origin: left center; background: linear-gradient(90deg, #7fd1a7, #f3ad3f, #b8472b); }
+    .actions { display: flex; gap: 8px; pointer-events: auto; }
+    .icon { width: 42px; height: 42px; border: 2px solid rgba(255,240,191,.28); border-radius: 6px; color: #fff0bf; background: rgba(18,13,10,.72); cursor: pointer; font-weight: 950; }
+    .icon:hover { border-color: #f7d982; background: rgba(58,35,23,.9); }
+    .crosshair { position: fixed; z-index: 5; left: 50%; top: 50%; width: 46px; height: 46px; border: 2px solid #fff0bf; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; filter: drop-shadow(0 2px 2px #000); }
+    .crosshair::before, .crosshair::after { content: ""; position: absolute; background: #fff0bf; border-radius: 4px; }
+    .crosshair::before { width: 58px; height: 2px; left: -8px; top: 20px; }
+    .crosshair::after { width: 2px; height: 58px; left: 20px; top: -8px; }
+    .crosshair.aiming { width: 72px; height: 72px; border-color: #f7d982; background: radial-gradient(circle, transparent 0 18px, rgba(18,13,10,.5) 19px 23px, transparent 24px); }
+    .crosshair.aiming::before { width: 84px; left: -8px; top: 34px; }
+    .crosshair.aiming::after { height: 84px; left: 34px; top: -8px; }
+    .crosshair.aiming::before, .crosshair.aiming::after { background: #f7d982; }
+    .prompt { align-self: center; justify-self: center; max-width: min(620px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 6px; background: rgba(18,13,10,.48); color: #fff0bf; font-weight: 950; text-align: center; text-shadow: 0 2px 5px #000; }
+    .overlay { position: fixed; inset: 0; display: none; place-items: center; padding: 18px; background: radial-gradient(circle at 50% 15%, rgba(243,173,63,.24), transparent 34%), rgba(12,8,6,.74); color: #fff0bf; }
+    .overlay.open { display: grid; }
+    .panel { width: min(880px, 100%); max-height: calc(100vh - 36px); overflow: auto; padding: clamp(18px, 3vw, 28px); border: 3px solid rgba(255,240,191,.45); border-radius: 8px; background: linear-gradient(180deg, rgba(45,27,18,.98), rgba(17,13,11,.98)); box-shadow: 0 24px 90px rgba(0,0,0,.55); }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 8px; color: #f7d982; font-family: Georgia, serif; font-size: clamp(42px, 9vw, 86px); line-height: .95; text-transform: uppercase; }
+    h2, h3 { color: #f7d982; }
+    p { color: rgba(255,240,191,.84); line-height: 1.45; font-weight: 650; }
+    .keys, .shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin: 16px 0; }
+    .key, .item { border: 1px solid rgba(255,240,191,.22); border-radius: 6px; padding: 11px; background: rgba(255,240,191,.08); font-weight: 850; }
+    .key span { color: #f3ad3f; }
+    .item p { min-height: 68px; margin-bottom: 12px; }
+    .primary, .buy { min-height: 42px; border: 0; border-radius: 6px; padding: 10px 14px; color: #1d120c; background: #f7d982; cursor: pointer; font-weight: 950; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+    .buy:disabled { color: rgba(255,240,191,.5); background: rgba(255,240,191,.14); cursor: not-allowed; }
+    .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    @media (max-width: 650px) { .badge, .weapon { font-size: 12px; padding: 7px 8px; } .crosshair { width: 38px; height: 38px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="crosshair" id="crosshair"></div>
+
+  <div class="hud" aria-hidden="true">
+    <div class="top">
+      <div class="stats">
+        <div class="badge">Health <span id="health">100</span></div>
+        <div class="badge">Cash <span id="cash">$0</span></div>
+        <div class="badge">Wave <span id="wave">1</span></div>
+        <div class="badge">Score <span id="score">0</span></div>
+      </div>
+      <div class="weapon"><strong id="weapon">Peacemaker</strong><small id="ammo">6 / 6</small></div>
+    </div>
+    <div class="prompt" id="prompt"></div>
+    <div class="bottom">
+      <div class="meter"><div id="healthMeter"></div></div>
+      <div class="actions">
+        <button class="icon" id="pauseBtn" title="Pause">II</button>
+        <button class="icon" id="shopBtn" title="Shop">$</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay open" id="startOverlay">
+    <section class="panel">
+      <h1>Frontier Hunter</h1>
+      <p>A wild west standoff game: drop the MAIN bounty, watch for moving side outlaws, avoid civilians, use right-click iron sights for careful shots, reload under pressure, and buy better guns between standoffs.</p>
+      <div class="keys">
+        <div class="key"><span>Mouse</span> aim</div>
+        <div class="key"><span>Click</span> shoot</div>
+        <div class="key"><span>Right Click</span> iron sights</div>
+        <div class="key"><span>R</span> reload</div>
+        <div class="key"><span>B</span> shop</div>
+        <div class="key"><span>Esc</span> pause</div>
+      </div>
+      <button class="primary" id="startBtn">Start Hunt</button>
+    </section>
+  </div>
+
+  <div class="overlay" id="shopOverlay">
+    <section class="panel">
+      <div class="row">
+        <div>
+          <h2>Gunsmith</h2>
+          <p>Buy stronger guns. Revolvers are steady, rifles punch hard, shotguns win messy close duels.</p>
+        </div>
+        <button class="primary" id="closeShopBtn">Back</button>
+      </div>
+      <div class="shop" id="shopItems"></div>
+    </section>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const crosshair = document.getElementById("crosshair");
+    const ui = {
+      health: document.getElementById("health"),
+      healthMeter: document.getElementById("healthMeter"),
+      cash: document.getElementById("cash"),
+      wave: document.getElementById("wave"),
+      score: document.getElementById("score"),
+      weapon: document.getElementById("weapon"),
+      ammo: document.getElementById("ammo"),
+      prompt: document.getElementById("prompt"),
+      startOverlay: document.getElementById("startOverlay"),
+      shopOverlay: document.getElementById("shopOverlay"),
+      shopItems: document.getElementById("shopItems"),
+      startBtn: document.getElementById("startBtn"),
+      pauseBtn: document.getElementById("pauseBtn"),
+      shopBtn: document.getElementById("shopBtn"),
+      closeShopBtn: document.getElementById("closeShopBtn")
+    };
+
+    const weapons = [
+      { name: "Peacemaker Revolver", model: "revolver", cost: 0, clip: 6, reload: 1.05, cooldown: 0.24, damage: 34, spread: 5, pellets: 1 },
+      { name: "Quickdraw Revolver", model: "quickdraw", cost: 180, clip: 6, reload: 0.75, cooldown: 0.16, damage: 30, spread: 8, pellets: 1 },
+      { name: "Frontier Rifle", model: "rifle", cost: 430, clip: 8, reload: 1.25, cooldown: 0.36, damage: 78, spread: 2, pellets: 1 },
+      { name: "Longhorn Sniper", model: "sniper", cost: 720, clip: 4, reload: 1.65, cooldown: 0.62, damage: 145, spread: 0, pellets: 1 },
+      { name: "Coach Shotgun", model: "shotgun", cost: 880, clip: 2, reload: 1.35, cooldown: 0.5, damage: 28, spread: 52, pellets: 6 },
+      { name: "Undertaker Carbine", model: "carbine", cost: 1300, clip: 10, reload: 1.0, cooldown: 0.18, damage: 54, spread: 4, pellets: 1 }
+    ];
+
+    const enemyKinds = {
+      bandit: { label: "BANDIT", color: "#c7352b", accent: "#171212", hp: 55, reward: 38, damage: 18, score: 120, speed: 0 },
+      sheriff: { label: "RIVAL SHERIFF", color: "#238bd0", accent: "#f1d45a", hp: 85, reward: 68, damage: 24, score: 190, speed: 0 },
+      zombie: { label: "ZOMBIE", color: "#66b157", accent: "#334b2e", hp: 120, reward: 78, damage: 14, score: 240, speed: 0 },
+      sniper: { label: "SNIPER", color: "#6d46c7", accent: "#101820", hp: 62, reward: 92, damage: 34, score: 280, speed: 0 }
+    };
+
+    const player = { health: 100, cash: 0, score: 0, wave: 1, weaponIndex: 0, ammo: 6, reload: 0, cooldown: 0, owned: [true], aiming: false };
+    const aim = { x: innerWidth / 2, y: innerHeight / 2 };
+    const enemies = [];
+    const civilians = [];
+    const particles = [];
+    const floatText = [];
+    let width = 0, height = 0, dpr = 1, state = "start", last = performance.now(), spawnTimer = 0, message = "", messageTimer = 0, shake = 0, duelState = "ready";
+
+    function resize() {
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      width = innerWidth;
+      height = innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function startGame() {
+      Object.assign(player, { health: 100, cash: 0, score: 0, wave: 1, weaponIndex: 0, ammo: weapons[0].clip, reload: 0, cooldown: 0, owned: [true], aiming: false });
+      enemies.length = 0;
+      civilians.length = 0;
+      particles.length = 0;
+      floatText.length = 0;
+      duelState = "ready";
+      state = "play";
+      ui.startOverlay.classList.remove("open");
+      ui.shopOverlay.classList.remove("open");
+      spawnWave();
+      say("Standoff 1. Wait for DRAW, then fire.");
+    }
+
+    function spawnWave() {
+      enemies.length = 0;
+      spawnEnemy("main", width * 0.5, height * 0.66, 1.18);
+      const sideCount = Math.min(3, 1 + Math.floor(player.wave / 3));
+      for (let i = 0; i < sideCount; i++) {
+        const sideX = width * (i % 2 === 0 ? 0.28 : 0.72) + (Math.random() - 0.5) * 80;
+        const sideY = height * (0.59 + Math.random() * 0.13);
+        spawnEnemy("side", sideX, sideY, 0.84 + Math.random() * 0.12);
+      }
+      if (player.wave >= 3) {
+        const zombieCount = Math.min(3, Math.floor((player.wave - 1) / 3));
+        for (let i = 0; i < zombieCount; i++) {
+          const side = i % 2 === 0 ? 0.18 : 0.82;
+          spawnEnemy("zombie", width * side, height * (0.62 + Math.random() * 0.12), 0.9 + Math.random() * 0.16);
+        }
+      }
+      maybeSpawnCivilian();
+    }
+
+    function spawnEnemy(role, x, y, size) {
+      const type = role === "zombie" ? "zombie" : role === "main" && player.wave >= 3 && Math.random() > 0.55 ? "sheriff" : "bandit";
+      const kind = enemyKinds[type];
+      duelState = "waiting";
+      enemies.push({
+        type, role, size,
+        x, y,
+        homeX: x,
+        vx: (Math.random() < 0.5 ? -1 : 1) * (role === "main" ? 26 : role === "zombie" ? 42 + player.wave * 4 : 70 + player.wave * 4),
+        hp: (kind.hp + player.wave * 10) * (role === "main" ? 1.35 : role === "zombie" ? 0.74 : 0.68),
+        maxHp: (kind.hp + player.wave * 10) * (role === "main" ? 1.35 : role === "zombie" ? 0.74 : 0.68),
+        shoot: role === "zombie" ? 2.4 + Math.random() * 0.9 : (role === "main" ? 2.0 : 2.55) + Math.random() * 0.75,
+        delay: 1.1 + Math.random() * 0.65,
+        bob: Math.random() * Math.PI * 2
+      });
+    }
+
+    function maybeSpawnCivilian() {
+      if (player.wave < 2 || Math.random() > 0.62) return;
+      const fromLeft = Math.random() < 0.5;
+      civilians.push({
+        x: fromLeft ? -90 : width + 90,
+        y: height * (0.57 + Math.random() * 0.18),
+        vx: (fromLeft ? 1 : -1) * (55 + Math.random() * 35),
+        size: 0.82 + Math.random() * 0.18,
+        bob: Math.random() * Math.PI * 2
+      });
+      say("Civilian crossing. Do not shoot the townsfolk.", 1.8);
+    }
+
+    function fire() {
+      if (state !== "play") return;
+      const w = weapons[player.weaponIndex];
+      if (player.reload > 0 || player.cooldown > 0) return;
+      if (player.ammo <= 0) return reload();
+      const mainTarget = enemies.find(e => e.role === "main");
+      if (mainTarget && mainTarget.delay > 0) {
+        player.ammo--;
+        player.cooldown = w.cooldown;
+        shake = Math.min(12, shake + 5);
+        say("Too early. Wait for DRAW.");
+        updateHud();
+        return;
+      }
+      player.ammo--;
+      player.cooldown = w.cooldown;
+      shake = Math.min(12, shake + 4 + w.pellets);
+      let hit = false;
+      for (let p = 0; p < w.pellets; p++) {
+        const sightBonus = player.aiming ? 0.32 : 1;
+        const tx = aim.x + (Math.random() - 0.5) * w.spread * sightBonus;
+        const ty = aim.y + (Math.random() - 0.5) * w.spread * sightBonus;
+        const civilian = findCivilian(tx, ty);
+        if (civilian) {
+          hitCivilian(civilian);
+          hit = true;
+          continue;
+        }
+        const target = findTarget(tx, ty);
+        if (target) {
+          hit = true;
+          target.hp -= w.damage;
+          burst(tx, ty, "#f7d982", 8);
+          if (target.hp <= 0 && enemies.includes(target)) killEnemy(target);
+        } else {
+          burst(tx, ty, "rgba(255,240,191,.45)", 3);
+        }
+      }
+      if (!hit) say("Miss. The bullet goes exactly where the crosshair is.");
+      if (player.ammo === 0) say("Empty. Press R to reload.");
+      updateHud();
+    }
+
+    function findTarget(x, y) {
+      const sorted = enemies.slice().sort((a, b) => b.y - a.y);
+      return sorted.find(e => {
+        if (e.delay > 0) return false;
+        const box = enemyBox(e);
+        return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+      });
+    }
+
+    function findCivilian(x, y) {
+      return civilians.find(c => {
+        const box = civilianBox(c);
+        return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+      });
+    }
+
+    function hitCivilian(civilian) {
+      player.cash = Math.max(0, player.cash - 70);
+      player.score = Math.max(0, player.score - 250);
+      player.health = Math.max(1, player.health - 10);
+      floatText.push({ x: civilian.x, y: civilian.y - 70, text: "NO SHOOT!", life: 1.1 });
+      burst(civilian.x, civilian.y - 20, "#ffffff", 10);
+      civilians.splice(civilians.indexOf(civilian), 1);
+      say("Civilian hit. Penalty paid.", 1.4);
+    }
+
+    function killEnemy(enemy) {
+      const kind = enemyKinds[enemy.type];
+      const reward = Math.floor((kind.reward + player.wave * 6) * (enemy.role === "main" ? 1.5 : 0.7));
+      player.cash += reward;
+      player.score += Math.floor(kind.score * (enemy.role === "main" ? 1.4 : 0.65));
+      floatText.push({ x: enemy.x, y: enemy.y - 60, text: `+$${reward}`, life: 0.9 });
+      burst(enemy.x, enemy.y, kind.color, 18);
+      enemies.splice(enemies.indexOf(enemy), 1);
+      if (enemy.role === "main") {
+        enemies.length = 0;
+        civilians.length = 0;
+        player.wave++;
+        player.health = Math.min(100, player.health + 10);
+        player.cash += 40 + player.wave * 10;
+        spawnTimer = 1.25;
+        duelState = "ready";
+        say(`Main bounty dropped. Standoff ${player.wave} incoming.`);
+      } else {
+        say("Side outlaw down. Main bounty is still standing.", 1);
+      }
+    }
+
+    function reload() {
+      const w = weapons[player.weaponIndex];
+      if (player.reload > 0 || player.ammo === w.clip) return;
+      player.reload = w.reload;
+      say("Reloading.");
+    }
+
+    function openShop() {
+      if (state === "start" || state === "dead") return;
+      state = "shop";
+      ui.shopOverlay.classList.add("open");
+      renderShop();
+    }
+
+    function closeShop() {
+      if (state !== "shop") return;
+      state = "play";
+      ui.shopOverlay.classList.remove("open");
+    }
+
+    function renderShop() {
+      ui.shopItems.innerHTML = "";
+      weapons.forEach((w, i) => {
+        const owned = !!player.owned[i];
+        const item = document.createElement("article");
+        item.className = "item";
+        item.innerHTML = `<h3>${w.name}</h3><p>${w.clip} shots, ${w.damage}${w.pellets > 1 ? " x " + w.pellets : ""} damage, ${w.reload.toFixed(1)}s reload. ${w.pellets > 1 ? "Wide spread for close-range chaos." : "Shoots directly at the crosshair."}</p><button class="buy" ${!owned && player.cash < w.cost ? "disabled" : ""}>${owned ? i === player.weaponIndex ? "Equipped" : "Equip" : "Buy $" + w.cost}</button>`;
+        item.querySelector("button").onclick = () => {
+          if (!owned && player.cash >= w.cost) {
+            player.cash -= w.cost;
+            player.owned[i] = true;
+          }
+          if (player.owned[i]) {
+            player.weaponIndex = i;
+            player.ammo = weapons[i].clip;
+            player.reload = 0;
+          }
+          updateHud();
+          renderShop();
+        };
+        ui.shopItems.appendChild(item);
+      });
+    }
+
+    function pause() {
+      if (state === "play") { state = "pause"; say("Paused."); }
+      else if (state === "pause") { state = "play"; say("Back to the hunt."); }
+    }
+
+    function update(dt) {
+      if (state === "play") {
+        enemies.forEach(e => {
+          if (e.delay > 0) {
+            e.delay -= dt;
+            duelState = "waiting";
+            if (e.delay <= 0) {
+              duelState = "draw";
+              say("DRAW!", 0.8);
+            }
+            return;
+          }
+          e.x += e.vx * dt;
+          if (e.role === "zombie") {
+            e.y += (height * 0.82 - e.y) * dt * 0.18;
+          }
+          const range = e.role === "main" ? width * 0.08 : e.role === "zombie" ? width * 0.28 : width * 0.16;
+          if (e.x < e.homeX - range || e.x > e.homeX + range) {
+            e.vx *= -1;
+            e.x = Math.max(e.homeX - range, Math.min(e.homeX + range, e.x));
+          }
+          e.bob += dt * 6;
+          e.shoot -= dt;
+          if (e.shoot <= 0) {
+            if (e.role === "zombie") {
+              const closeEnough = e.y > height * 0.72 || Math.abs(e.x - width * 0.5) < width * 0.18;
+              if (closeEnough) damagePlayer(enemyKinds[e.type].damage, e.type, e.role);
+              e.shoot = 1.55 + Math.random() * 0.65;
+            } else {
+              e.shoot = Math.max(e.role === "main" ? 1.35 : 1.75, (e.role === "main" ? 2.2 : 2.85) - player.wave * 0.04) + Math.random() * 0.7;
+              damagePlayer(Math.round(enemyKinds[e.type].damage * (e.role === "main" ? 1 : 0.55)), e.type, e.role);
+            }
+          }
+        });
+        civilians.forEach(c => {
+          c.x += c.vx * dt;
+          c.bob += dt * 5;
+        });
+        for (let i = civilians.length - 1; i >= 0; i--) {
+          if (civilians[i].x < -140 || civilians[i].x > width + 140) civilians.splice(i, 1);
+        }
+        if (spawnTimer > 0) {
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) spawnWave();
+        }
+      }
+      player.cooldown = Math.max(0, player.cooldown - dt);
+      if (player.reload > 0) {
+        player.reload -= dt;
+        if (player.reload <= 0) {
+          player.reload = 0;
+          player.ammo = weapons[player.weaponIndex].clip;
+          say("Loaded.");
+        }
+      }
+      messageTimer -= dt;
+      if (messageTimer <= 0) message = "";
+      shake = Math.max(0, shake - dt * 22);
+      updateBits(particles, dt);
+      updateBits(floatText, dt);
+      updateHud();
+    }
+
+    function damagePlayer(amount, type, role = "main") {
+      player.health = Math.max(0, player.health - amount);
+      shake = Math.min(16, shake + 7);
+      say(role === "zombie" ? "Zombie clawed closer. Drop it before it reaches you." : `${role === "main" ? "Main bounty" : "Side outlaw"} fired. Use right-click sights for cleaner shots.`);
+      if (player.health <= 0) {
+        state = "dead";
+        ui.startBtn.textContent = "Try Again";
+        ui.startOverlay.classList.add("open");
+        say("You got taken down. Start Hunt to retry.");
+      }
+    }
+
+    function draw() {
+      const sx = (Math.random() - 0.5) * shake;
+      const sy = (Math.random() - 0.5) * shake;
+      ctx.save();
+      ctx.translate(sx, sy);
+      drawBackdrop();
+      civilians.slice().sort((a, b) => a.y - b.y).forEach(drawCivilian);
+      enemies.slice().sort((a, b) => a.y - b.y).forEach(drawEnemy);
+      drawDuelStatus();
+      drawParticles();
+      drawGun();
+      ctx.restore();
+      drawFlash();
+    }
+
+    function drawBackdrop() {
+      const sky = ctx.createLinearGradient(0, 0, 0, height * 0.62);
+      sky.addColorStop(0, "#2676a9");
+      sky.addColorStop(0.5, "#f3ad5b");
+      sky.addColorStop(1, "#bc5b35");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#ffe6a2";
+      ctx.beginPath();
+      ctx.arc(width * 0.82, height * 0.14, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#6d4938";
+      ctx.beginPath();
+      ctx.moveTo(0, height * 0.42);
+      for (let i = 0; i <= 8; i++) ctx.lineTo(i * width / 8, height * 0.37 - Math.sin(i * 1.7) * 38);
+      ctx.lineTo(width, height * 0.58); ctx.lineTo(0, height * 0.58); ctx.fill();
+      drawTownRow(height * 0.46, 0.8, ["JAIL", "BANK", "SALOON", "HOTEL", "STORE"]);
+      drawTownRow(height * 0.58, 1.05, ["STABLE", "BARBER", "GUNS", "DEPOT"]);
+      ctx.fillStyle = "#bb7641";
+      ctx.fillRect(0, height * 0.58, width, height * 0.42);
+      ctx.fillStyle = "#734528";
+      ctx.beginPath();
+      ctx.moveTo(width * 0.37, height * 0.58);
+      ctx.lineTo(width * 0.63, height * 0.58);
+      ctx.lineTo(width * 0.86, height);
+      ctx.lineTo(width * 0.14, height);
+      ctx.fill();
+      ctx.fillStyle = "rgba(18,13,10,.18)";
+      ctx.beginPath();
+      ctx.ellipse(width * 0.5, height * 0.72, width * 0.22, height * 0.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,230,162,.25)";
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 8; i++) {
+        const y = height * 0.63 + i * i * 8;
+        ctx.beginPath();
+        ctx.moveTo(width * 0.48 - i * 15, y);
+        ctx.lineTo(width * 0.52 + i * 15, y);
+        ctx.stroke();
+      }
+    }
+
+    function drawTownRow(y, scale, names) {
+      const gap = width / names.length;
+      names.forEach((name, i) => {
+        const w = gap * 0.74, h = 88 * scale + (i % 2) * 18;
+        const x = gap * i + gap * 0.13;
+        ctx.fillStyle = i % 2 ? "#86542f" : "#6f4229";
+        ctx.fillRect(x, y - h, w, h);
+        ctx.fillStyle = "#2b1811";
+        ctx.fillRect(x - 8, y - h - 18, w + 16, 20);
+        ctx.fillStyle = "#f7d982";
+        ctx.font = `${15 * scale}px Georgia, serif`;
+        ctx.textAlign = "center";
+        ctx.fillText(name, x + w / 2, y - h + 28 * scale);
+        ctx.fillStyle = "rgba(20,12,8,.65)";
+        ctx.fillRect(x + w * 0.42, y - h * 0.42, w * 0.16, h * 0.42);
+        ctx.fillStyle = "rgba(255,219,104,.7)";
+        ctx.fillRect(x + w * 0.16, y - h * 0.62, w * 0.18, h * 0.16);
+        ctx.fillRect(x + w * 0.66, y - h * 0.62, w * 0.18, h * 0.16);
+      });
+    }
+
+    function drawDuelStatus() {
+      const opponent = enemies.find(e => e.role === "main") || enemies[0];
+      if (!opponent || state !== "play") return;
+      ctx.save();
+      ctx.textAlign = "center";
+      if (opponent.delay > 0) {
+        ctx.fillStyle = "rgba(18,13,10,.72)";
+        ctx.fillRect(width / 2 - 155, height * 0.18 - 28, 310, 56);
+        ctx.fillStyle = "#f7d982";
+        ctx.font = "900 22px system-ui";
+        ctx.fillText("HOLD...", width / 2, height * 0.18 - 3);
+        ctx.fillStyle = "rgba(255,240,191,.82)";
+        ctx.font = "800 14px system-ui";
+        ctx.fillText("Main bounty and side outlaws will draw", width / 2, height * 0.18 + 18);
+      } else {
+        ctx.fillStyle = "rgba(184,71,43,.86)";
+        ctx.fillRect(width / 2 - 130, height * 0.18 - 30, 260, 60);
+        ctx.fillStyle = "#fff0bf";
+        ctx.font = "950 34px system-ui";
+        ctx.fillText("DRAW!", width / 2, height * 0.18 + 12);
+        ctx.fillStyle = "#fff0bf";
+        ctx.fillRect(width / 2 - 120, height * 0.18 + 38, 240 * Math.max(0, opponent.shoot / 3), 6);
+      }
+      ctx.restore();
+    }
+
+    function drawEnemy(e) {
+      if (e.delay > 0) return;
+      const k = enemyKinds[e.type], box = enemyBox(e), bob = Math.sin(e.bob) * 5;
+      ctx.save();
+      ctx.translate(e.x, e.y + bob);
+      ctx.scale(e.size, e.size);
+      ctx.fillStyle = "rgba(0,0,0,.28)";
+      ctx.beginPath(); ctx.ellipse(0, 66, 46, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = e.role === "main" ? "#f7d982" : e.type === "zombie" ? "#b8ff8f" : e.type === "bandit" ? "#ff9b78" : "#ffe56f";
+      ctx.lineWidth = e.role === "main" ? 7 : 4;
+      ctx.strokeRect(-42, -62, 84, 128);
+      ctx.fillStyle = k.color;
+      ctx.fillRect(-28, -8, 56, 62);
+      ctx.fillStyle = k.accent;
+      ctx.fillRect(-18, 12, 36, 26);
+      ctx.fillStyle = e.type === "zombie" ? "#9bc783" : "#f2c38c";
+      ctx.beginPath(); ctx.arc(0, -30, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = e.type === "bandit" ? "#111" : "#3a2117";
+      if (e.type === "zombie") {
+        ctx.fillStyle = "#24351f";
+        ctx.fillRect(-16, -42, 32, 8);
+        ctx.fillStyle = "#172412";
+        ctx.fillRect(-11, -34, 7, 6);
+        ctx.fillRect(5, -34, 7, 6);
+        ctx.fillStyle = "#9bc783";
+        ctx.fillRect(-48, 8, 28, 10);
+        ctx.fillRect(20, 8, 28, 10);
+      } else {
+        ctx.fillRect(-28, -37, 56, 9);
+        ctx.fillRect(-18, -55, 36, 20);
+      }
+      if (e.type === "bandit") ctx.fillRect(-19, -29, 38, 9);
+      if (e.type === "sheriff") { ctx.fillStyle = "#ffe56f"; ctx.beginPath(); ctx.arc(0, 22, 8, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = "#17110e";
+      if (e.type !== "zombie") {
+        ctx.fillRect(-45, 16, 24, 9);
+        ctx.fillRect(21, 16, 24, 9);
+      }
+      ctx.fillStyle = "rgba(17,13,11,.82)";
+      ctx.fillRect(-76, -84, 152, 21);
+      ctx.fillStyle = "#fff0bf";
+      ctx.font = "900 14px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(e.role === "main" ? `MAIN ${k.label}` : k.label, 0, -68);
+      ctx.fillStyle = "rgba(0,0,0,.45)";
+      ctx.fillRect(-38, -61, 76, 5);
+      ctx.fillStyle = e.hp / e.maxHp > .4 ? "#7fd1a7" : "#f3ad3f";
+      ctx.fillRect(-38, -61, 76 * Math.max(0, e.hp / e.maxHp), 5);
+      ctx.restore();
+    }
+
+    function enemyBox(e) {
+      return { x: e.x - 42 * e.size, y: e.y - 88 * e.size, w: 84 * e.size, h: 150 * e.size };
+    }
+
+    function drawCivilian(c) {
+      const bob = Math.sin(c.bob) * 4;
+      ctx.save();
+      ctx.translate(c.x, c.y + bob);
+      ctx.scale(c.size, c.size);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(-34, -74, 68, 126);
+      ctx.fillStyle = "#f0c694";
+      ctx.beginPath(); ctx.arc(0, -30, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6c4cc7";
+      ctx.fillRect(-25, -8, 50, 58);
+      ctx.fillStyle = "#fff0bf";
+      ctx.fillRect(-18, 8, 36, 16);
+      ctx.fillStyle = "#3d2418";
+      ctx.fillRect(-24, -42, 48, 8);
+      ctx.fillStyle = "rgba(17,13,11,.82)";
+      ctx.fillRect(-58, -98, 116, 22);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "950 14px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("CIVILIAN", 0, -82);
+      ctx.restore();
+    }
+
+    function civilianBox(c) {
+      return { x: c.x - 38 * c.size, y: c.y - 80 * c.size, w: 76 * c.size, h: 136 * c.size };
+    }
+
+    function drawGun() {
+      const w = weapons[player.weaponIndex];
+      const recoil = player.cooldown > w.cooldown * 0.55 ? 18 : 0;
+      const baseX = player.aiming ? width * 0.5 : width * 0.64;
+      const baseY = player.aiming ? height - 72 : height - 94;
+      ctx.save();
+      ctx.translate(baseX, baseY + recoil);
+      ctx.scale(player.aiming ? 1.18 : 1, player.aiming ? 1.18 : 1);
+      ctx.rotate(player.reload > 0 ? -0.42 + Math.sin(performance.now() * 0.014) * 0.08 : player.aiming ? 0 : -0.08);
+      if (w.model === "rifle" || w.model === "carbine") {
+        const barrel = w.model === "rifle" ? 245 : 198;
+        ctx.fillStyle = "#6b4127"; ctx.fillRect(-90, 20, 205, 28);
+        ctx.fillStyle = "#211815"; ctx.fillRect(-barrel, 1, barrel + 180, 18);
+        ctx.fillStyle = "#a59c8f"; ctx.fillRect(-barrel - 12, 6, barrel * 0.55, 7);
+        ctx.fillStyle = "#3b2a20"; ctx.fillRect(72, 42, 42, 78);
+        ctx.fillStyle = "#14100f"; ctx.fillRect(-40, 31, 90, 24);
+      } else if (w.model === "shotgun") {
+        ctx.fillStyle = "#7d4d2f"; ctx.fillRect(-70, 22, 160, 34);
+        ctx.fillStyle = "#171312"; ctx.fillRect(-214, -2, 250, 14);
+        ctx.fillStyle = "#2a2320"; ctx.fillRect(-214, 15, 250, 14);
+        ctx.fillStyle = "#a59c8f"; ctx.fillRect(-230, 3, 94, 8);
+        ctx.fillStyle = "#a59c8f"; ctx.fillRect(-230, 20, 94, 8);
+        ctx.fillStyle = "#4b3022"; ctx.fillRect(48, 50, 40, 82);
+      } else {
+        const short = w.model === "quickdraw";
+        ctx.fillStyle = "#211815"; ctx.fillRect(short ? -118 : -145, -12, short ? 145 : 170, 24);
+        ctx.fillStyle = "#a59c8f"; ctx.fillRect(short ? -142 : -175, -7, short ? 70 : 92, 10);
+        ctx.fillStyle = "#33251e"; ctx.beginPath(); ctx.arc(-15, 20, short ? 25 : 30, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = short ? "#9b6134" : "#7d5436"; ctx.fillRect(4, 42, 34, short ? 78 : 90);
+        ctx.fillStyle = "#14100f"; ctx.fillRect(-30, 28, short ? 92 : 108, 32);
+      }
+      if (player.aiming) {
+        ctx.fillStyle = "#090807";
+        ctx.fillRect(-8, -34, 16, 24);
+        ctx.fillStyle = "#f7d982";
+        ctx.fillRect(-2, -45, 4, 18);
+      }
+      if (player.reload > 0) {
+        const progress = 1 - player.reload / w.reload;
+        for (let i = 0; i < Math.min(w.clip, 10); i++) {
+          const angle = -Math.PI * 0.8 + i * (Math.PI * 1.6 / Math.max(1, Math.min(w.clip, 10) - 1));
+          const loaded = i / Math.max(1, Math.min(w.clip, 10)) < progress;
+          ctx.fillStyle = loaded ? "#f7d982" : "rgba(247,217,130,.28)";
+          ctx.beginPath();
+          ctx.arc(-15 + Math.cos(angle) * 22, 20 + Math.sin(angle) * 22, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      if (player.reload > 0) {
+        const progress = 1 - player.reload / w.reload;
+        ctx.fillStyle = "rgba(18,13,10,.76)";
+        ctx.fillRect(width / 2 - 150, height - 120, 300, 18);
+        ctx.fillStyle = "#f7d982";
+        ctx.fillRect(width / 2 - 146, height - 116, 292 * progress, 10);
+        ctx.fillStyle = "#fff0bf";
+        ctx.font = "900 14px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("RELOADING", width / 2, height - 130);
+      }
+    }
+
+    function drawFlash() {
+      if (player.cooldown > 0) {
+        ctx.fillStyle = `rgba(255,240,191,${Math.min(.18, player.cooldown)})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+      if (player.aiming && state === "play") {
+        const sightShade = ctx.createRadialGradient(aim.x, aim.y, 82, aim.x, aim.y, Math.max(width, height) * 0.7);
+        sightShade.addColorStop(0, "rgba(0,0,0,0)");
+        sightShade.addColorStop(1, "rgba(0,0,0,.24)");
+        ctx.fillStyle = sightShade;
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = "rgba(247,217,130,.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(aim.x - 24, aim.y + 30);
+        ctx.lineTo(aim.x - 8, aim.y + 12);
+        ctx.lineTo(aim.x, aim.y + 26);
+        ctx.lineTo(aim.x + 8, aim.y + 12);
+        ctx.lineTo(aim.x + 24, aim.y + 30);
+        ctx.stroke();
+      }
+    }
+
+    function burst(x, y, color, count) {
+      for (let i = 0; i < count; i++) particles.push({ x, y, vx: (Math.random() - .5) * 260, vy: (Math.random() - .5) * 260, life: .25 + Math.random() * .3, color });
+    }
+
+    function drawParticles() {
+      particles.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3 + p.life * 8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      floatText.forEach(t => {
+        ctx.fillStyle = "#f7d982";
+        ctx.font = "900 20px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(t.text, t.x, t.y);
+      });
+    }
+
+    function updateBits(list, dt) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const p = list[i];
+        p.x += (p.vx || 0) * dt;
+        p.y += (p.vy || -40) * dt;
+        p.life -= dt;
+        if (p.life <= 0) list.splice(i, 1);
+      }
+    }
+
+    function say(text, seconds = 1.35) {
+      message = text;
+      messageTimer = seconds;
+    }
+
+    function updateHud() {
+      const w = weapons[player.weaponIndex];
+      ui.health.textContent = Math.ceil(player.health);
+      ui.healthMeter.style.transform = `scaleX(${Math.max(0, player.health / 100)})`;
+      ui.cash.textContent = "$" + player.cash;
+      ui.wave.textContent = player.wave;
+      ui.score.textContent = player.score;
+      ui.weapon.textContent = w.name;
+      ui.ammo.textContent = player.reload > 0 ? `reloading ${player.reload.toFixed(1)}s` : `${player.ammo} / ${w.clip}`;
+      ui.prompt.textContent = message;
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    addEventListener("resize", resize);
+    addEventListener("mousemove", e => {
+      aim.x = e.clientX;
+      aim.y = e.clientY;
+      crosshair.style.left = aim.x + "px";
+      crosshair.style.top = aim.y + "px";
+    });
+    addEventListener("contextmenu", e => e.preventDefault());
+    addEventListener("mousedown", e => {
+      if (e.button === 0) fire();
+      if (e.button === 2) {
+        player.aiming = true;
+        crosshair.classList.add("aiming");
+      }
+    });
+    addEventListener("mouseup", e => {
+      if (e.button === 2) {
+        player.aiming = false;
+        crosshair.classList.remove("aiming");
+      }
+    });
+    addEventListener("keydown", e => {
+      if (e.code === "KeyR") reload();
+      if (e.code === "KeyB") openShop();
+      if (e.code === "Escape") pause();
+    });
+    ui.startBtn.onclick = startGame;
+    ui.pauseBtn.onclick = pause;
+    ui.shopBtn.onclick = openShop;
+    ui.closeShopBtn.onclick = closeShop;
+
+    resize();
+    renderShop();
+    updateHud();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
